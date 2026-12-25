@@ -41,6 +41,8 @@ const storageKey='wangchuan.letters.save.1';
 const blank=()=>({auto:null,slots:[null,null,null],art:['title'],items:[],ends:[],opt:{volume:48,speed:33,scale:100,muted:false}});
 let db=blank(),ephemeral=false;
 try{let read=JSON.parse(localStorage.getItem(storageKey));if(read?.opt&&read.slots?.length===3)db=read}catch{ephemeral=true}
+db.cleared??=[db.auto,...db.slots].some(x=>x?.path?.includes('meet')&&(x.path.includes('wake')||x.path.includes('pass')));
+db.solved??=[];db.seen??=[];db.reach??=[1,1,1,0];
 function persist(){try{localStorage.setItem(storageKey,JSON.stringify(db))}catch{ephemeral=true}}
 const add=(list,key)=>{if(!list.includes(key))list.push(key)};
 let path=[],at=0,ending=false,auto=false,hidden=false,waiting=false,typing=false,fullText='',typeTimer,autoTimer,noticeTimer,toastTimer;
@@ -62,7 +64,7 @@ for(let i=0;i<50;i++){
 // 一次用户手势后解锁声音。切换背景音乐时，每个播放器从当前音量缓变。
 const players={};
 const audioSource=k=>window.ASSETS?.[k+'.mp3']||k+'.mp3';
-const artSource=k=>window.ASSETS?.[k+'.webp']||k+'.webp';
+const artSource=k=>window.PLATES?.[k]||window.ASSETS?.[k+'.webp']||k+'.webp';
 function sound(k=track,instant=false){
   track=k;
   const desired=firstGesture&&!db.opt.muted&&!document.hidden&&db.opt.volume>0;
@@ -103,7 +105,7 @@ function artwork(id){
   const sceneId=++stamp;
   $('#dust').className=['grave','station','ferry','peach','reply','call'].includes(id)?'petals':'';
   $('#dust').hidden=['exam','factory','deal','ward','letter','noodles','rain','flash'].includes(id);
-  if(id===shown)return;
+  if(id===shown){frames[1-layer].onload=null;return}
   let img=frames[1-layer];
   img.onload=()=>{
     if(sceneId!==stamp)return;
@@ -115,6 +117,7 @@ function artwork(id){
   img.src=artSource(id);
 }
 function menu(){
+  closeFilm(false);
   stopAuto();clearInterval(typeTimer);typing=false;waiting=false;ending=false;hidden=false;
   path=[];ui.className='home';$('#play').hidden=true;$('#home').hidden=false;$('#end').hidden=true;$('#notice').className='';
   $('#menu').innerHTML=[['new','play','开始游戏'],['resume','resume','继续游戏'],['chapters','chapter','章节选择'],['gallery','art','回忆图鉴']].map(([act,ic,label],i)=>button(act,plaque(!i)+icon(ic)+'<span>'+label+'</span>','menuItem'+(!i?' primary':''),i===1&&!db.auto,i===1&&!db.auto?'暂无自动存档':label)).join('');
@@ -122,15 +125,25 @@ function menu(){
 }
 function loadSave(slot){
   if(!slot||!slot.path?.length||!slot.path.every(id=>SCENES[id]))return toast('这份存档无法读取');
-  stopAuto();path=[...slot.path];at=slot.at;ending=!!slot.ending;hidden=false;
+  if(!db.cleared&&SCENES[slot.path.at(-1)].chapter>0)return toast('第一部通关后可读取这份存档');
+  closeFilm(false);stopAuto();path=[...slot.path];at=Math.max(0,Math.min(current().lines.length-1,slot.at||0));ending=!!slot.ending&&!!current().end;hidden=false;
   ui.className='playing';$('#home').hidden=true;$('#play').hidden=false;$('#end').hidden=true;
   toolsBar();render(true);if(slot.waiting&&Array.isArray(current().next)){completeText();choices()}
 }
-function start(id){loadSave({path:[id],at:0,ending:false});if(ephemeral)toast('浏览器未开放本地存储，本次进度只保留到关闭页面')}
+function canVisit(id){
+  const s=SCENES[id];
+  return s&&(!s.chapter||db.cleared)&&(!s.no||s.no<=Math.max(db.reach[bookOf(s)-1],1));
+}
+function start(id){
+  if(!canVisit(id))return toast('请按章节顺序解锁');
+  loadSave({path:[id],at:0,ending:false});
+  if(['job','meet','clay','basin'].includes(id)||current().no===1)showFilm('in'+bookOf(current()));
+  else if(current().no)showFilm('',undefined,current());
+  if(ephemeral)toast('浏览器未开放本地存储，本次进度只保留到关闭页面')}
 function stopAuto(){clearTimeout(autoTimer);if(auto){auto=false;quick()}}
 function schedule(){
   clearTimeout(autoTimer);
-  if(!auto||modal.open||ending||hidden||typing||waiting)return;
+  if(film||!auto||modal.open||ending||hidden||typing||waiting)return;
   autoTimer=setTimeout(next,Math.max(1750,fullText.length*86));
 }
 function completeText(){
@@ -144,18 +157,24 @@ function display(text){
   el.textContent='';$('#advance').style.visibility='hidden';
   if(!db.opt.speed||window.matchMedia('(prefers-reduced-motion: reduce)').matches){completeText();return}
   let i=0;typing=true;
-  typeTimer=setInterval(()=>{if(modal.open||hidden)return;el.textContent=text.slice(0,++i);if(i>=text.length)completeText()},db.opt.speed);
+  typeTimer=setInterval(()=>{if(film||modal.open||hidden)return;el.textContent=text.slice(0,++i);if(i>=text.length)completeText()},db.opt.speed);
 }
 function render(fresh=false){
   const s=current();
   waiting=false;$('#responses').hidden=true;$('#notice').className='';
   $('#play').hidden=ending;$('#end').hidden=!ending;
   ui.classList.remove('clean');hidden=false;
+  const art=sceneArt(s,at);
+  artwork(art);add(db.art,art);
+  if(s.no)db.reach[s.book-1]=Math.max(db.reach[s.book-1],s.no);
+  const no=cutAt(s,at);
+  $('#frameNo').textContent=s.cuts?(s.no?(wholeBook?'全文':'节选')+'　':'')+(no+1)+' / '+s.cuts.length:'';
+  revealClue(s,art);
   if(fresh){
-    artwork(s.art);if(track!==s.sound||!ui.classList.contains('musicOn'))sound(s.sound);
+    if(track!==s.sound||!ui.classList.contains('musicOn'))sound(s.sound);
     add(db.art,s.art);
     if(s.item){add(db.items,s.item);notice('获得信物　'+KEEPSAKES[s.item][0])}
-    $('#chNo').textContent=chName(s.chapter);$('#where').textContent=(s.alt?'改编 · ':'')+s.title;
+    $('#chNo').textContent=bookTag(bookOf(s));$('#where').textContent=(s.no?'第 '+s.no+' 章　':s.alt?'改编 · ':'')+s.title;
     const nexts=Array.isArray(s.next)?s.next.map(n=>n[1]):[s.next];
     nexts.filter(Boolean).forEach(id=>{const img=new Image();img.src=artSource(SCENES[id].art)});
   }
@@ -164,17 +183,30 @@ function render(fresh=false){
   $('#who').textContent=speaker;display(text);quick();save();
 }
 function next(){
-  if(!path.length||ending||modal.open)return;
+  if(film||!path.length||ending||modal.open)return;
   if(hidden){hide();return}
   if(typing){completeText();return}
   if(waiting)return;
   const s=current();
   if(at<s.lines.length-1){at++;render();return}
   if(Array.isArray(s.next)){choices();return}
-  if(s.end){stopAuto();ending=true;render();return}
+  if(s.end){stopAuto();ending=true;render();showFilm(s.end);return}
   go(s.next);
 }
-function go(id){path.push(id);at=0;render(true)}
+function go(id){
+  const prev=current(),s=SCENES[id];
+  const leaving=prev.chapter===0&&s.chapter===1;
+  if(leaving)db.cleared=true;
+  path.push(id);at=0;render(true);
+  if(leaving){
+    stopAuto();showFilm('out1',()=>showFilm('in2',()=>toast('第一部通关，第二部和第三部已点亮')));
+  }else if(prev.chapter===1&&s.chapter===2){stopAuto();showFilm('out2')}
+  else if(['fork','junction'].includes(prev.id))showFilm('in'+bookOf(s));
+  else if(s.no)showFilm('',undefined,s);
+  else if(db.opt.films!==false&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    $('#sceneLabel').animate([{opacity:0,transform:'translateX(-12px)'},{opacity:1,transform:'none'}],{duration:620});
+  }
+}
 function layoutChoices(){
   if(waiting)ui.style.setProperty('--clear',Math.ceil(ui.clientHeight-$('#textBox').offsetTop)+'px');
 }
@@ -182,18 +214,27 @@ new ResizeObserver(layoutChoices).observe($('#textBox'));
 function choices(){
   waiting=true;stopAuto();const s=current();
   const el=$('#responses');
-  el.innerHTML='<strong>'+ (s.prompt||'此刻，你会怎么做？') +'</strong>'+s.next.map(([label,id,badge],i)=>button('pick:'+i,'<span>'+label+'</span>'+(badge?'<small>'+badge+'</small>':''),'choice')).join('');
-  el.hidden=false;$('#advance').style.visibility='hidden';layoutChoices();quick();save();
+  el.innerHTML=s.next.map(([label,id,badge],i)=>button('pick:'+i,'<b>'+(i+1)+'</b><span>'+label+'</span>'+(badge?'<small>'+badge+'</small>':''),'choice')).join('');
+  el.hidden=false;el.scrollTop=0;$('#advance').style.visibility='hidden';layoutChoices();quick();save();
 }
 function skip(){
   stopAuto();if(waiting||ending)return;
   completeText();
   // 保留沿途的场景和信物，始终停在下一个选择、换部或结尾。
+  for(const [,a] of current().cuts||[])add(db.art,a);
+  if(current().no||current().sceneOf){
+    const s=current();
+    for(const [,a] of s.cuts||[]){add(db.art,a);revealClue(s,a)}
+    at=s.lines.length-1;render(true);completeText();
+    if(Array.isArray(s.next))choices();
+    else if(s.next)go(s.next);
+    return;
+  }
   const oldChapter=current().chapter;
   while(typeof current().next==='string'){
     const id=current().next,s=SCENES[id];
-    if(s.chapter!==oldChapter){go(id);completeText();return}
-    path.push(id);add(db.art,s.art);if(s.item)add(db.items,s.item);
+    if(s.chapter!==oldChapter){go(id);return}
+    path.push(id);add(db.art,s.art);for(const [,a] of s.cuts||[])add(db.art,a);revealClue(s,s.art);if(s.item)add(db.items,s.item);
   }
   at=current().lines.length-1;render(true);completeText();
   if(Array.isArray(current().next))choices();
@@ -216,8 +257,8 @@ function rewind(){
 }
 function endCard(k){
   add(db.ends,k);const [title,type]=ENDINGS[k];
-  const words={home:'「吃饱了。没有吹牛。」',blue:'「让我慢慢补。」',coast:'窗外，那台机器转得匀匀的。',dawn:'「喜欢今天早上。」'};
-  $('#end').innerHTML='<article><small>'+type+'　✦　'+db.ends.length+' / 4</small><h2>'+title+'</h2><p>'+words[k]+'</p><div class="actions">'+(k==='home'&&allItems()?button('epilogue','阅读隐藏后日谈','action em'):'')+(path.some(id=>Array.isArray(SCENES[id].next))?button('rewind','重选分歧','action'):'')+button('ends','结局图鉴','action')+button('about','阅读原著','action')+button('home','返回主菜单','action')+'</div>'+(k==='home'&&!allItems()?'<p class="note">信物已集齐 '+db.items.length+' / 3　·　可在回忆图鉴查看线索</p>':'')+'</article>';
+  const words={hire:'「请问，你们厂还招修电脑的吗？」',home:'「吃饱了。没有吹牛。」',blue:'「让我慢慢补。」',coast:'窗外，那台机器转得匀匀的。',dawn:'「喜欢今天早上。」'};
+  $('#end').innerHTML='<article><small>'+type+'　✦　'+db.ends.length+' / 5</small><h2>'+title+'</h2><p>'+words[k]+'</p><div class="actions">'+(k==='home'&&allItems()?button('epilogue','阅读隐藏后日谈','action em'):'')+(path.some(id=>Array.isArray(SCENES[id].next))?button('rewind','重选分歧','action'):'')+(db.cleared?button(path.some(x=>x.startsWith('b')&&SCENES[x].no)?'jump:junction':'jump:fork','重选第三部路线','action'):'')+button('ends','结局图鉴','action')+button('about','阅读原著','action')+button('home','返回主菜单','action')+'</div>'+(k==='home'&&!allItems()?'<p class="note">信物已集齐 '+db.items.length+' / 3　·　可在回忆图鉴查看线索</p>':'')+'</article>';
 }
 
 function popup(mode,title,body,closeText='关闭'){
@@ -238,30 +279,46 @@ function confirmBox(title,content,act){
   popup('confirm',title,'<div class="confirm"><p>'+content+'</p><div class="actions">'+button('close','取消','action')+button('yes','确定','action em')+'</div></div>');
 }
 function restart(id){
+  if(!canVisit(id))return toast('请按章节顺序解锁');
   if(db.auto&&!db.auto.ending)confirmBox('开始新的旅程','将替换当前自动存档。手动存档、信物和回忆图鉴会保留。',()=>start(id));
   else{if(modal.open)closeBox();start(id)}
 }
-function about(){
-  const introduction='《忘川来信》改编自是大可啊的三部系列小说。你将轮流以王大可和宋梦琴的视角，走过忘川机房、雨夜车站和大学校园。早年分出去的半个鸡蛋，也许会在几十年后的一顿早饭里等你。';
-  const links=BOOKS.map(([title,img],i)=>{
-    const href=BOOK_URLS[i];
-    const publication=href
-      ? '<a class="read" rel="noopener noreferrer" target="_blank" aria-label="在番茄小说阅读《'+title+'》" href="'+href+'">番茄小说 · 阅读原著 ↗</a>'
-      : '<span class="unpublished">原著尚未发布 · 游戏可玩</span>';
-    return '<article class="tile"><img src="'+artSource(img)+'" alt=""><div><small>'+chName(i)+'</small><h3>《'+title+'》</h3><p>'+BOOK_INTROS[i]+'</p>'+publication+'</div></article>';
-  }).join('');
-  popup('about','游戏介绍与原著','<p class="intro">'+introduction+'</p><div class="grid">'+links+'</div><p class="sub">游戏节选三部主线，保留第二部的遗憾结局。关键分歧处标有「原著」和「改编」，另有一篇隐藏后日谈。原著链接需联网打开。</p>');
+const reading=i=>BOOK_URLS[i]?'<a class="read" href="'+BOOK_URLS[i]+'" rel="noopener noreferrer" target="_blank">番茄小说 · 阅读原著 ↗</a>':'<span class="unpublished">原著尚未发布</span>';
+function bookCards(mode){
+ return '<div class="shelf">'+BOOKS.map(([title,img,desc,id],i)=>{
+   const locked=i>0&&!db.cleared;
+   const play=mode==='short'?id:firstScene(i+1);
+   const actions=mode==='about'?'':button('jump:'+play,locked?icon('lock')+' 通关第一部后点亮':(i===2?'选择剧情':'从头开始')+' ›','action'+(locked?'':' em'),locked)+(mode==='full'&&!locked?button('list:'+(i+1),'目录','action'):'');
+   return '<article class="novel"><img class="cover" src="'+cover(i+1)+'" alt="《'+title+'》封面"><div><small>'+chName(i)+'　·　'+['200','191','142 + 136'][i]+' 章</small><h3>'+title+'</h3><p>'+(mode==='about'?BOOK_INTROS[i]:desc)+'</p><div class="actions">'+actions+'</div>'+reading(i)+'</div></article>'
+ }).join('')+'</div>';
 }
-function chapters(){
-  popup('chapters','章节选择','<div class="grid">'+BOOKS.map(([book,img,desc,id],i)=>button('jump:'+id,
-    '<img src="'+artSource(img)+'" alt=""><div><small>'+chName(i)+'</small><h3>'+book+'</h3><p>'+desc+'</p></div>','tile')).join('')+'</div><p class="sub">可从任意一部开始。按顺序游玩，前面做过的选择会在后文中出现。　<button data-click="about" class="read">游戏介绍与原著 ›</button></p>');
+function about(){
+ popup('about','游戏介绍与原著','<p class="intro">《忘川来信》改编自是大可啊的系列小说。第一部结尾，王大可发出一条短信。第二部，宋梦琴在车站等到了他。第三部，从一个没有挂断的电话开始。</p>'+bookCards('about')+'<p class="sub">「甲方线」改编自《'+SISTER+'》。游戏保留两条原著结局，另有改编分歧和一篇隐藏后日谈。</p>');
+}
+function chapters(mode){
+ mode=mode||(path.length&&!current().no&&!current().sceneOf&&current().id!=='junction'?'short':'full');
+ const tabs='<div class="tabs">'+button('chapters:full','全章故事',mode==='full'?'active':'')+button('chapters:short','互动精选',mode==='short'?'active':'')+'</div>';
+ popup('chapters','章节选择',tabs+'<p class="intro">'+(mode==='short'?'用较短的篇幅体验三部曲的关键抉择、支线和结局。':(wholeBook?'本地全文版':'逐章节选版')+'　·　共 669 章，第三部有两条路线。')+'</p>'+bookCards(mode)+'<p class="sub">'+(db.cleared?'第二部与第三部已点亮。':'通关任一模式的第一部，即可游玩第二部与第三部。')+'　'+button('about','关于原著 ›','read')+'</p>');
+}
+function list(v){
+ const book=+v;
+ if(book>1&&!db.cleared)return;
+ let nav=button('chapters:full','‹ 返回书架','read');
+ if(book>=3)nav+='<div class="tabs">'+[3,4].map(i=>button('list:'+i,i===3?'挂科线':'甲方线',i===book?'active':'')).join('')+'</div>'+button('jump:junction','回到电话，选择路线 ›','read');
+ let reach=db.reach[book-1];
+ let body=CHRONICLE[book-1].map(([t,pics],j)=>{
+   const n=j+1,id=serial(book,n),g=volume(book,n),clue=MYSTERIES.some(q=>q.book===book&&q.n===n);
+   return (g.start===n?'<h3>'+g.name+'</h3>':'')+button('jump:'+id,'<span>第 '+n+' 章　'+t+'</span><small>'+(clue?'✧ ':'')+pics.length+' 幅 '+(n>reach?icon('lock'):'›')+'</small>','toc',n>reach);
+ }).join('');
+ popup('contents',bookTag(book)+' · 目录',nav+'<p class="sub">已到达的章节可以重选。✧ 标记可选谜题。</p>'+body);
+ if(reach>6)inside.querySelector('[data-click="jump:'+serial(book,reach)+'"]')?.scrollIntoView({block:'center'});
 }
 function archive(mode){
-  let body='<div class="tabs">'+[['gallery','场景'],['items','信物'],['ends','结局'],['music','音乐']].map(([key,name])=>button(key,name,mode===key?'active':'')).join('')+'</div>';
-  if(mode==='gallery'){
-    body+='<div class="grid gallery">'+Object.entries(ART).map(([key,title])=>{
+  let body='<div class="tabs">'+[['gallery','场景'],['clues','线索'],['items','信物'],['ends','结局'],['music','音乐']].map(([key,name])=>button(key,name,mode===key?'active':'')).join('')+'</div>';
+  if(mode==='clues'){body+=caseList()}else if(mode==='gallery'){
+    body+='<div class="grid gallery">'+Object.entries(ART).sort(([a],[b])=>Number(db.art.includes(b))-Number(db.art.includes(a))).map(([key,title])=>{
       const open=db.art.includes(key);
-      return button('cg:'+key,'<img src="'+artSource(open?key:'title')+'" alt=""><div>'+(open?title:icon('lock')+' 尚未到达')+'</div>','tile'+(open?'':' locked'),!open);
+      return button('cg:'+key,'<img loading="lazy" src="'+artSource(open?key:'title')+'" alt=""><div>'+(open?title:icon('lock')+' 尚未到达')+'</div>','tile'+(open?'':' locked'),!open);
     }).join('')+'</div><p class="sub">已解锁 '+db.art.length+' / '+Object.keys(ART).length+'　·　点击画面欣赏原图</p>';
   }else if(mode==='items'){
     body+='<div class="grid">'+Object.entries(KEEPSAKES).map(([k,[title,img,hint,note]],i)=>{
@@ -292,7 +349,7 @@ function settings(){
     return '<div class="setting"><label for="'+key+'">'+name+'</label><input type="range" id="'+key+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'"><output id="'+key+'Val">'+format(key,v)+'</output></div>';
   }
   popup('settings','游戏设置',range('volume','音乐音量',0,100,1)+range('speed','逐字间隔',0,90,1)+range('scale','正文大小',85,125,5)+
-  '<div class="setting"><span>本机存档</span>'+button('save','存档与读档','action')+'</div><div class="setting"><span>游戏介绍</span>'+button('about','查看原著','action')+'</div><div class="setting"><span>背景音乐</span>'+button('music','音乐鉴赏','action')+'</div><p class="sub">轻点画面或按空格推进，按 1 至 3 做选择。← 回退，H 隐藏界面，Esc 返回。快进会停在选择处、换部或结尾。</p><p class="sub">《忘川来信》　原著 · 是大可啊<br>根据《我为地府开发AI大模型》系列三部小说节选改编。部分对话与分歧为游戏新增。</p>');
+  '<div class="setting"><span>章节及片头片尾动画</span>'+button('films',db.opt.films===false?'已关闭':'已开启','action')+'</div><div class="setting"><span>本机存档</span>'+button('save','存档与读档','action')+'</div><div class="setting"><span>游戏介绍</span>'+button('about','查看原著','action')+'</div><div class="setting"><span>背景音乐</span>'+button('music','音乐鉴赏','action')+'</div><p class="sub">轻点画面或按空格推进，按 1 至 3 做选择。← 回退，H 隐藏界面，Esc 返回。全章模式快进至下一章或选择处。遇到 ✧ 可点开解谜，跳过不影响结局。</p><p class="sub">《忘川来信》　原著 · 是大可啊<br>根据《我为地府开发AI大模型》系列三部小说节选改编。部分对话与分歧为游戏新增。</p>');
 }
 function format(k,v){return k==='speed'?(v===0?'瞬显':v+' ms'):v+'%'}
 inside.addEventListener('input',e=>{
@@ -311,15 +368,17 @@ function slots(message=''){
   }).join('')+'<p class="sub">'+(message||(ephemeral?'浏览器未开放本地存储，进度只保留到关闭页面。':'进度保存在当前设备的浏览器中。每句自动保存，可另存三份进度。'))+'</p>');
 }
 function historyBox(){
-  const html=path.map((id,n)=>{
+  const offset=Math.max(0,path.length-10);
+  const html=path.slice(offset).map((id,i)=>{
+    const n=i+offset;
     let s=SCENES[id],route=path.slice(0,n+1);
     const selected=Array.isArray(s.next)?s.next.find(x=>x[1]===path[n+1])?.[0]:null;
     return s.lines.slice(0,n===path.length-1?at+1:undefined).map((line,j)=>{
       let [speaker,t]=lineText(line,route);
-      return button('log:'+n+','+j,(j===0?'<small>'+chName(s.chapter)+' · '+s.title+'</small>':'')+'<b>'+speaker+'</b>'+t+(selected&&j===s.lines.length-1?'<em>选择　'+selected+'</em>':''),'logrow');
+      return button('log:'+n+','+j,(j===0?'<small>'+chName(s.chapter)+' · '+s.title+'</small>':'')+'<b>'+escapeText(speaker)+'</b>'+escapeText(t)+(selected&&j===s.lines.length-1?'<em>选择　'+selected+'</em>':''),'logrow');
     }).join('');
   }).join('');
-  popup('history','剧情回看','<div class="eyebrow">点击任意一句，可回到当时重新选择。</div>'+html);
+  popup('history','剧情回看','<div class="eyebrow">最近十个场景。点一句回到当时，或从目录重读已到达的章节。</div>'+html);
   $('.scroll').scrollTop=$('.scroll').scrollHeight;
 }
 function toggleSound(){
@@ -328,7 +387,9 @@ function toggleSound(){
   persist();toolsBar();sound(track,true);
 }
 const controls={
-  new:()=>restart('job'),resume:()=>loadSave(db.auto),home:menu,settings,about,mute:toggleSound,
+  list,films:()=>{db.opt.films=db.opt.films===false;persist();settings()},filmPause:pauseFilm,filmSkip:()=>closeFilm(),
+  clues:()=>archive('clues'),mystery:openMystery,spot:hitSpot,hint:hintMystery,decode:decodeMystery,
+  new:()=>restart('b1_1'),resume:()=>loadSave(db.auto),home:menu,settings,about,mute:toggleSound,
   full:async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{toast('此浏览器未开放全屏模式')}},
   next,previous,skip,hide,rewind,chapters,history:historyBox,save:()=>slots(),gallery:()=>archive('gallery'),items:()=>archive('items'),ends:()=>archive('ends'),music,
   auto:()=>{if(waiting)return toast('请先做出选择');auto=!auto;quick();schedule()},
@@ -348,7 +409,7 @@ const controls={
   },
   log:v=>{const [n,j]=v.split(',').map(Number);closeBox();loadSave({path:path.slice(0,n+1),at:j});completeText()},
   epilogue:()=>{if(allItems()&&db.ends.includes('home'))start('dawn')},
-  replay:k=>restart(({home:'table',coast:'other',blue:'old',dawn:'dawn'})[k])
+  replay:k=>restart(({hire:'hireMe',home:'table',coast:'other',blue:'old',dawn:'dawn'})[k])
 };
 document.addEventListener('fullscreenchange',toolsBar);
 modal.addEventListener('cancel',e=>{e.preventDefault();controls.close()});
@@ -356,11 +417,12 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('[data-click]');
   if(el?.dataset.click==='mute')firstGesture=true;else unlock();
   if(e.target===modal){controls.close();return}
-  if(el){const [id,arg]=el.dataset.click.split(':');controls[id]?.(arg)}
+  if(el&&!el.disabled){const [id,arg]=el.dataset.click.split(':');controls[id]?.(arg)}
   else if(e.target.id==='tap')next();
 });
 document.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||e.repeat||modal.open)return;
+  if(film){if(e.key==='Escape'){e.preventDefault();closeFilm()}return}
   if(['Enter',' '].includes(e.key)&&e.target.matches('button:focus-visible'))return;
   unlock();
   if(e.key==='Escape'){if(hidden)hide();else if(path.length)menu();return}

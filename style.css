@@ -203,3 +203,86 @@ button.tile:enabled:hover,.slot button:hover,.track:hover,.track.current,.logrow
 @media (max-width:370px){
  .credit{font-size:10px;left:2.6vw}.credit span:last-child{display:none}#now{font-size:10px;right:2.8vw}
 }
+/* 章节目录、故事书架 */
+.shelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:4px}
+.novel{background:#071d2e;border:1px solid #c9a26265;display:flex;flex-direction:column;align-items:stretch;border-radius:5px;overflow:hidden}
+.cover{display:block;width:100%;aspect-ratio:3 / 4;object-fit:contain;background:#06172a;max-height:32vh}
+.novel>div{padding:15px;flex:1;display:flex;align-items:flex-start;flex-direction:column}
+.novel h3{margin:.4em 0;font:bold 19px/1.4 var(--serif);text-wrap:pretty}
+.novel small,.solved,#feedback.solved{color:var(--light)}
+.novel p{font-size:14px;color:#d1dadf;margin:0 0 .65em;line-height:1.6}
+.novel .actions{margin-top:auto;justify-content:flex-start;gap:6px}
+.novel .action{font-size:14px;letter-spacing:0;padding:.45em .8em}
+.novel .action:disabled{opacity:.8}.novel .read,.novel .unpublished{margin-top:.65em;padding:.3em 0;font-size:14px}
+.novel .read:hover{text-decoration:underline}
+.toc{width:100%;border-bottom:1px solid #a1bcc744;display:flex;justify-content:space-between;align-items:center;text-align:left;font-size:15px;line-height:1.65;padding:.86em .5em;gap:1em}
+.toc small{white-space:nowrap;color:var(--gold)}.toc:enabled:hover{background:#193c4c}
+#where{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#sceneLabel{max-width:62%;z-index:2}
+#frameNo{position:absolute;top:clamp(15px,2.6vh,34px);right:5%;color:#cddce4;font-size:13px;letter-spacing:.09em}
+#responses{top:max(11%,52px);bottom:var(--clear,34%);padding:8px 0;overflow:auto;justify-content:safe center}
+.choice{flex-shrink:0}.choice b{color:var(--gold);font:italic 1em Georgia;opacity:.83}.choice span{text-wrap:balance}
+#find{position:absolute;bottom:calc(100% + 12px);right:0;font-size:14px;letter-spacing:.1em;color:var(--gold);padding:.48em 1.18em;border:1px solid #ffd08d;background:#031624eb;border-radius:24px;box-shadow:0 4px 12px #03162488}
+#responses:not([hidden])~#textBox #find{display:none}
+#find:hover{background:#1a3c51}
+#modal[data-mode=case]{width:min(850px,96vw)}
+.searchMap{position:relative;width:min(100%,85vh);margin:auto}
+.searchMap img{width:100%;display:block;border-radius:5px}
+.target{position:absolute;width:13%;min-width:32px;aspect-ratio:1.28;translate:-50% -50%;border-radius:100%;display:grid;place-items:center}
+.target.marked,.target.tip,.target:focus-visible{outline:none;border:2px solid #ffe7a7;opacity:1;background:#ffe6a625;box-shadow:0 0 10px #fff2c1,inset 0 0 15px #ffc6356b}
+.target.marked{font-size:20px;color:#fff;text-shadow:1px 1px 4px #000;background:#207873a6}
+.caseInfo p{font-size:15px;margin:.65em 0;text-align:center}
+#feedback{color:var(--gold)}
+#digits{display:flex;justify-content:center;gap:12px}
+#digits input{background:#041425;border:1px solid #d7be907d;border-radius:3px;padding:.55em;font-size:16px;max-width:62%;text-align:center}
+/* 动画 */
+#cinema{position:absolute;inset:0;background:#010814;z-index:10;overflow:hidden}
+#shot,#motion,#cinema:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cinema:before{content:"";z-index:1;background:linear-gradient(#00091d94,transparent 30%,#06172b20 42%,#010e1fef 96%);box-shadow:inset 0 0 7vw #02111f75}
+#motion{z-index:2;pointer-events:none}
+#filmText{position:absolute;z-index:3;bottom:13%;left:8%;width:84%;display:flex;align-items:flex-end;gap:5%;text-shadow:0 2px 18px #030a14,0 1px 4px #031321}
+#filmCover{width:25%;max-height:62vh;object-fit:contain;box-shadow:0 8px 32px #0008;border:1px solid #efd097}
+#filmTag,#filmIndex{color:var(--gold);font-size:clamp(14px,1.2vw,21px);letter-spacing:.22em}
+#filmLine{font:600 clamp(24px,3.1vw,66px)/1.48 var(--serif);letter-spacing:.09em;text-wrap:balance;margin:.5em 0 0}
+#cinema aside,#filmIndex{position:absolute;top:max(4%,env(safe-area-inset-top));z-index:4;right:5%}
+#filmIndex{left:5%;right:auto;line-height:38px}
+#cinema aside button{color:#ffedc8;background:#031323aa;border:1px solid #f6cd8e99;padding:.48em 1em;margin-left:.7em;border-radius:3px;font-size:14px}
+#cinema aside button:hover{background:#265063}
+#filmProgress{height:3px;position:absolute;z-index:4;bottom:0;left:0;width:100%;background:var(--gold);transform-origin:left}
+@media(max-width:780px){
+ .shelf{grid-template-columns:1fr;gap:12px}.novel{flex-direction:row;align-items:center}.novel .cover{width:35%;max-height:none}
+ .novel>div{padding:10px}.novel h3{font-size:16px}.novel p,.novel .action,.novel .read,.novel small,.novel .unpublished{font-size:12px}
+ .novel .action{padding:.5em}.novel .read{padding:.4em 0}
+ #sceneLabel{max-width:calc(93vw - 175px);gap:.3em}
+ #frameNo{font-size:11px;top:16px}.tabs{gap:3px}.tabs button{padding:.5em .44em}
+ #filmCover{width:45%}#filmText{bottom:12%;flex-direction:column;align-items:flex-start;gap:1.7em}
+ #find{font-size:13px}.toc{font-size:14px}
+}
+@media(orientation:portrait){
+ #chNo{display:none}#where{line-height:1.6}#frameNo{top:2.9vh}
+ #filmText{bottom:13%}#cinema.bookShot #shot{opacity:.4}
+ .playing #stage{top:10%;height:52%}.playing .bg{object-fit:cover}
+}
+@media(max-height:550px) and (orientation:landscape){
+ #frameNo{top:10px;font-size:11px}#responses{top:46px;padding:3px 0;gap:5px}
+ #filmCover{width:20%}#filmText{flex-direction:row;align-items:flex-end}
+ #filmLine{font-size:21px}.clueWrap{display:flex;align-items:center;gap:12px}
+ .searchMap{width:52%;flex:none}.caseInfo p{font-size:13px}
+ .caseInfo{flex:1;min-width:0}#digits input{font-size:13px}#find{bottom:calc(100% + 6px);font-size:12px}
+ #sceneLabel{top:3%;height:32px}
+}
+@media(min-width:781px){
+ #modal[data-mode=chapters] #inside{padding:24px 30px}
+ #modal[data-mode=chapters] .dialogTitle{margin-bottom:6px}
+ #modal[data-mode=chapters] .tabs{margin:0;gap:10px}
+ #modal[data-mode=chapters] .intro{margin:6px 0;font-size:14px}
+ #modal[data-mode=chapters] .novel .cover{max-height:clamp(120px,30vh,350px)}
+ #modal[data-mode=chapters] .novel>div{padding:10px 14px}
+ #modal[data-mode=chapters] .novel p{display:none}
+ #modal[data-mode=chapters] .novel h3{font-size:17px}
+ #modal[data-mode=chapters] .sub{margin:8px 0 0}
+}
+@media(max-width:780px){
+ #modal[data-mode=chapters] .intro{font-size:12px;margin:6px 0}#modal[data-mode=chapters] .tabs{margin:0 0 6px}
+ #modal[data-mode=chapters] .novel p{display:none}
+}

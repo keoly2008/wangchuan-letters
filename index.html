@@ -28,19 +28,33 @@
     <div id="responses" hidden></div>
     <div id="textBox">
       <div class="talk" data-click="next">
-        <div id="who"></div>
+        <div id="who"></div><span id="frameNo"></span>
         <div id="dialogue" aria-live="polite"></div><span id="advance"></span>
       </div>
-      <div class="quick" id="quick"></div>
+      <button data-click="mystery" id="find" hidden></button><div class="quick" id="quick"></div>
     </div>
     <button id="restore" data-click="hide" aria-label="显示界面" title="显示界面" data-icon="eye"></button>
   </section>
   <div class="tools" id="tools"></div>
   <div id="end" hidden></div>
+  <section id="cinema" hidden aria-label="剧情过场">
+    <img id="shot" alt=""><canvas id="motion"></canvas>
+    <div id="filmText"><img id="filmCover" hidden alt=""><div id="filmCaption"><small id="filmTag"></small><h2 id="filmLine"></h2></div></div>
+    <span id="filmIndex"></span><aside><button id="filmPause" data-click="filmPause">暂停</button><button id="filmSkip" data-click="filmSkip">跳过 ›</button></aside>
+    <div id="filmProgress"></div>
+  </section>
   <dialog id="modal" aria-labelledby="head"><div id="inside"></div></dialog>
   <div id="toast" role="status"></div>
 </main>
 <script src="story.js"></script>
+<script src="chapters.js"></script>
+<script src="routes.js"></script>
+<script src="plates1.js"></script>
+<script src="plates2.js"></script>
+<script src="plates3.js"></script>
+<script src="plates4.js"></script>
+<script src="cinema.js"></script>
+<script src="puzzles.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
