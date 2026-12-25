@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#06192b">
+<title>忘川来信 · 地府三部曲</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="game" class="home">
+  <div id="stage" aria-hidden="true"><img class="bg show" src="title.webp" alt=""><img class="bg" alt=""></div>
+  <div id="shade"></div><div id="dust" aria-hidden="true"></div>
+  <section id="home">
+    <div id="front">
+      <h1><img src="logo.webp" alt="忘川来信"><span class="stamp">三部曲</span></h1>
+      <div class="subtitle"><i></i><b>地府奇谭</b><span>✦</span><b>互动视觉小说</b><i></i></div>
+      <nav aria-label="主菜单" id="menu"></nav>
+    </div>
+    <button class="credit" data-click="about" aria-label="游戏介绍与原著"><span data-icon="feather"></span>游戏介绍<span class="divider"></span>原著 · 是大可啊<span data-icon="next"></span></button>
+    <button id="now" data-click="music" aria-label="打开音乐鉴赏"><i class="bars"><b></b><b></b><b></b><b></b><b></b></i><span id="songName">忘川夜航</span><span data-icon="next"></span></button>
+  </section>
+  <section id="play" hidden>
+    <div id="tap" role="button" aria-label="下一句"></div>
+    <button id="sceneLabel" data-click="chapters" aria-label="选择章节"><span id="chNo"></span><span id="where"></span></button>
+    <div id="notice"></div>
+    <div id="responses" hidden></div>
+    <div id="textBox">
+      <div class="talk" data-click="next">
+        <div id="who"></div>
+        <div id="dialogue" aria-live="polite"></div><span id="advance"></span>
+      </div>
+      <div class="quick" id="quick"></div>
+    </div>
+    <button id="restore" data-click="hide" aria-label="显示界面" title="显示界面" data-icon="eye"></button>
+  </section>
+  <div class="tools" id="tools"></div>
+  <div id="end" hidden></div>
+  <dialog id="modal" aria-labelledby="head"><div id="inside"></div></dialog>
+  <div id="toast" role="status"></div>
+</main>
+<script src="story.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
