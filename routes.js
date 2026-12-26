@@ -3,7 +3,7 @@ const bookTitle=i=>i===4?SISTER:BOOKS[i-1][0];
 const bookOf=s=>s.book||s.chapter+1;
 const bookTag=i=>['','第一部','第二部','第三部 · 挂科线','第三部 · 甲方线'][i];
 const serial=(book,n)=>'b'+book+'_'+n;
-const cover=i=>window.ASSETS?.['cover'+i+'.png']||'cover'+i+'.png';
+const cover=i=>window.ASSETS?.['cover'+i+'.webp']||'cover'+i+'.webp';
 const firstScene=i=>i===3?'junction':serial(i,1);
 const sceneArt=(s,line)=>s.cuts?.find(([end])=>line<end)?.[1]||s.art;
 const groups=[

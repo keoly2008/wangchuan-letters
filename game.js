@@ -41,7 +41,19 @@ const storageKey='wangchuan.letters.save.1';
 const blank=()=>({auto:null,slots:[null,null,null],art:['title'],items:[],ends:[],opt:{volume:48,speed:33,scale:100,muted:false}});
 let db=blank(),ephemeral=false;
 try{let read=JSON.parse(localStorage.getItem(storageKey));if(read?.opt&&read.slots?.length===3)db=read}catch{ephemeral=true}
-db.cleared??=[db.auto,...db.slots].some(x=>x?.path?.includes('meet')&&(x.path.includes('wake')||x.path.includes('pass')));
+// 只认实际跨部的旧进度。早期版本允许从书架直接跳到第三部。
+function crossed(from,to){
+  return [db.auto,...db.slots].some(save=>save?.path?.some((id,i,a)=>id===from&&a[i+1]===to));
+}
+db.cleared??=crossed('pass','meet')||crossed('wake','meet')||crossed('b1_200','b2_1');
+db.secondCleared??=crossed('answer','fork')||crossed('answer','clay')||crossed('b2_191','junction');
+const unlocked=i=>i===0||(db.cleared&&(i===1||(i===2&&db.secondCleared)));
+const lockText=i=>'通关'+chName(i-1)+'后点亮';
+// 旧版直达第三部的自动存档单独保留，补完第二部后可再读取。
+if(!unlocked(2)&&SCENES[db.auto?.path?.at(-1)]?.chapter===2){
+  db.heldThird??=db.auto;
+  db.auto=null;
+}
 db.solved??=[];db.seen??=[];db.reach??=[1,1,1,0];
 function persist(){try{localStorage.setItem(storageKey,JSON.stringify(db))}catch{ephemeral=true}}
 const add=(list,key)=>{if(!list.includes(key))list.push(key)};
@@ -64,12 +76,19 @@ for(let i=0;i<50;i++){
 // 一次用户手势后解锁声音。切换背景音乐时，每个播放器从当前音量缓变。
 const players={};
 const audioSource=k=>window.ASSETS?.[k+'.mp3']||k+'.mp3';
-const artSource=k=>window.PLATES?.[k]||window.ASSETS?.[k+'.webp']||k+'.webp';
+const artSource=k=>window.ASSETS?.[k+'.webp']||k+'.webp';
+function unloadSong(id){
+  const a=players[id];if(!a)return;
+  clearInterval(a.ramp);a.pause();a.removeAttribute('src');a.load();delete players[id];
+}
 function sound(k=track,instant=false){
   track=k;
   const desired=firstGesture&&!db.opt.muted&&!document.hidden&&db.opt.volume>0;
   $('#songName').textContent=MUSIC[k];
   ui.classList.toggle('musicOn',desired);
+  // 快进时只保留当前曲和一条将淡出的音轨。
+  const fading=Object.keys(players).filter(id=>id!==k).sort((a,b)=>players[b].volume-players[a].volume);
+  for(const id of fading.slice(1))unloadSong(id);
   if(desired&&!players[k]){
     const a=new Audio(audioSource(k));
     a.loop=true;a.volume=0;players[k]=a;
@@ -84,7 +103,7 @@ function sound(k=track,instant=false){
     const fade=()=>{
       const ratio=instant?1:Math.min(1,(performance.now()-start)/720);
       a.volume=Math.max(0,Math.min(1,from+(to-from)*ratio));
-      if(ratio===1){clearInterval(a.ramp);if(!on){a.pause();if(id!==k&&a.readyState)a.currentTime=0}}
+      if(ratio===1){clearInterval(a.ramp);if(!on){if(id!==k)unloadSong(id);else a.pause()}}
     };
     if(!instant)a.ramp=setInterval(fade,26);
     fade();
@@ -99,14 +118,17 @@ function toolsBar(){
 function quick(){
   $('#quick').innerHTML=[['previous','back','上句'],['history','history','回看'],['auto',auto?'pause':'play',auto?'暂停':'自动'],['skip','skip','快进'],['save','resume','存读档'],['hide','eye','隐藏']].map(([a,i,l])=>button(a,icon(i)+l,a==='auto'&&auto?'active':'',a==='previous'&&path.length===1&&!at&&!waiting)).join('');
 }
-let shown='title',layer=0,stamp=0;
+let shown='title',requested='title',layer=0,stamp=0;
 const frames=[...document.querySelectorAll('.bg')];
 function artwork(id){
+  if(requested===id)return;
+  requested=id;
   const sceneId=++stamp;
   $('#dust').className=['grave','station','ferry','peach','reply','call'].includes(id)?'petals':'';
   $('#dust').hidden=['exam','factory','deal','ward','letter','noodles','rain','flash'].includes(id);
   if(id===shown){frames[1-layer].onload=null;return}
   let img=frames[1-layer];
+  img.onerror=()=>{if(sceneId===stamp)requested=null};
   img.onload=()=>{
     if(sceneId!==stamp)return;
     frames[layer].classList.remove('show');img.classList.add('show');
@@ -125,14 +147,15 @@ function menu(){
 }
 function loadSave(slot){
   if(!slot||!slot.path?.length||!slot.path.every(id=>SCENES[id]))return toast('这份存档无法读取');
-  if(!db.cleared&&SCENES[slot.path.at(-1)].chapter>0)return toast('第一部通关后可读取这份存档');
+  const part=SCENES[slot.path.at(-1)].chapter;
+  if(!unlocked(part))return toast('请先通关'+chName(part-1)+'再读取这份存档');
   closeFilm(false);stopAuto();path=[...slot.path];at=Math.max(0,Math.min(current().lines.length-1,slot.at||0));ending=!!slot.ending&&!!current().end;hidden=false;
   ui.className='playing';$('#home').hidden=true;$('#play').hidden=false;$('#end').hidden=true;
   toolsBar();render(true);if(slot.waiting&&Array.isArray(current().next)){completeText();choices()}
 }
 function canVisit(id){
   const s=SCENES[id];
-  return s&&(!s.chapter||db.cleared)&&(!s.no||s.no<=Math.max(db.reach[bookOf(s)-1],1));
+  return s&&unlocked(s.chapter)&&(!s.no||s.no<=Math.max(db.reach[bookOf(s)-1],1));
 }
 function start(id){
   if(!canVisit(id))return toast('请按章节顺序解锁');
@@ -168,6 +191,10 @@ function render(fresh=false){
   artwork(art);add(db.art,art);
   if(s.no)db.reach[s.book-1]=Math.max(db.reach[s.book-1],s.no);
   const no=cutAt(s,at);
+  // 提前加载下一幅，不在开局读取整本的图片。
+  if(no>=0&&no+1<s.cuts.length&&(fresh||at===(s.cuts[no-1]?.[0]||0))){
+    const image=new Image();image.fetchPriority='low';image.src=artSource(s.cuts[no+1][1]);
+  }
   $('#frameNo').textContent=s.cuts?(s.no?(wholeBook?'全文':'节选')+'　':'')+(no+1)+' / '+s.cuts.length:'';
   revealClue(s,art);
   if(fresh){
@@ -176,7 +203,7 @@ function render(fresh=false){
     if(s.item){add(db.items,s.item);notice('获得信物　'+KEEPSAKES[s.item][0])}
     $('#chNo').textContent=bookTag(bookOf(s));$('#where').textContent=(s.no?'第 '+s.no+' 章　':s.alt?'改编 · ':'')+s.title;
     const nexts=Array.isArray(s.next)?s.next.map(n=>n[1]):[s.next];
-    nexts.filter(Boolean).forEach(id=>{const img=new Image();img.src=artSource(SCENES[id].art)});
+    if(!s.cuts)nexts.filter(Boolean).forEach(id=>{const img=new Image();img.src=artSource(SCENES[id].art)});
   }
   if(ending){endCard(s.end);save();return}
   const [speaker,text]=lineText(s.lines[at],path);
@@ -196,11 +223,14 @@ function next(){
 function go(id){
   const prev=current(),s=SCENES[id];
   const leaving=prev.chapter===0&&s.chapter===1;
+  const finishedSecond=prev.chapter===1&&s.chapter===2;
   if(leaving)db.cleared=true;
+  if(finishedSecond)db.secondCleared=true;
+  if(!unlocked(s.chapter))return toast('请先通关'+chName(s.chapter-1));
   path.push(id);at=0;render(true);
   if(leaving){
-    stopAuto();showFilm('out1',()=>showFilm('in2',()=>toast('第一部通关，第二部和第三部已点亮')));
-  }else if(prev.chapter===1&&s.chapter===2){stopAuto();showFilm('out2')}
+    stopAuto();showFilm('out1',()=>showFilm('in2',()=>toast('第一部通关，第二部已点亮')));
+  }else if(finishedSecond){stopAuto();showFilm('out2',()=>toast('第二部通关，第三部已点亮'))}
   else if(['fork','junction'].includes(prev.id))showFilm('in'+bookOf(s));
   else if(s.no)showFilm('',undefined,s);
   else if(db.opt.films!==false&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
@@ -258,7 +288,7 @@ function rewind(){
 function endCard(k){
   add(db.ends,k);const [title,type]=ENDINGS[k];
   const words={hire:'「请问，你们厂还招修电脑的吗？」',home:'「吃饱了。没有吹牛。」',blue:'「让我慢慢补。」',coast:'窗外，那台机器转得匀匀的。',dawn:'「喜欢今天早上。」'};
-  $('#end').innerHTML='<article><small>'+type+'　✦　'+db.ends.length+' / 5</small><h2>'+title+'</h2><p>'+words[k]+'</p><div class="actions">'+(k==='home'&&allItems()?button('epilogue','阅读隐藏后日谈','action em'):'')+(path.some(id=>Array.isArray(SCENES[id].next))?button('rewind','重选分歧','action'):'')+(db.cleared?button(path.some(x=>x.startsWith('b')&&SCENES[x].no)?'jump:junction':'jump:fork','重选第三部路线','action'):'')+button('ends','结局图鉴','action')+button('about','阅读原著','action')+button('home','返回主菜单','action')+'</div>'+(k==='home'&&!allItems()?'<p class="note">信物已集齐 '+db.items.length+' / 3　·　可在回忆图鉴查看线索</p>':'')+'</article>';
+  $('#end').innerHTML='<article><small>'+type+'　✦　'+db.ends.length+' / 5</small><h2>'+title+'</h2><p>'+words[k]+'</p><div class="actions">'+(k==='home'&&allItems()?button('epilogue','阅读隐藏后日谈','action em'):'')+(path.some(id=>Array.isArray(SCENES[id].next))?button('rewind','重选分歧','action'):'')+(unlocked(2)?button(path.some(x=>x.startsWith('b')&&SCENES[x].no)?'jump:junction':'jump:fork','重选第三部路线','action'):'')+button('ends','结局图鉴','action')+button('about','阅读原著','action')+button('home','返回主菜单','action')+'</div>'+(k==='home'&&!allItems()?'<p class="note">信物已集齐 '+db.items.length+' / 3　·　可在回忆图鉴查看线索</p>':'')+'</article>';
 }
 
 function popup(mode,title,body,closeText='关闭'){
@@ -286,9 +316,9 @@ function restart(id){
 const reading=i=>BOOK_URLS[i]?'<a class="read" href="'+BOOK_URLS[i]+'" rel="noopener noreferrer" target="_blank">番茄小说 · 阅读原著 ↗</a>':'<span class="unpublished">原著尚未发布</span>';
 function bookCards(mode){
  return '<div class="shelf">'+BOOKS.map(([title,img,desc,id],i)=>{
-   const locked=i>0&&!db.cleared;
+   const locked=!unlocked(i);
    const play=mode==='short'?id:firstScene(i+1);
-   const actions=mode==='about'?'':button('jump:'+play,locked?icon('lock')+' 通关第一部后点亮':(i===2?'选择剧情':'从头开始')+' ›','action'+(locked?'':' em'),locked)+(mode==='full'&&!locked?button('list:'+(i+1),'目录','action'):'');
+   const actions=mode==='about'?'':button('jump:'+play,locked?icon('lock')+' '+lockText(i):(i===2?'选择剧情':'从头开始')+' ›','action'+(locked?'':' em'),locked)+(mode==='full'&&!locked?button('list:'+(i+1),'目录','action'):'');
    return '<article class="novel"><img class="cover" src="'+cover(i+1)+'" alt="《'+title+'》封面"><div><small>'+chName(i)+'　·　'+['200','191','142 + 136'][i]+' 章</small><h3>'+title+'</h3><p>'+(mode==='about'?BOOK_INTROS[i]:desc)+'</p><div class="actions">'+actions+'</div>'+reading(i)+'</div></article>'
  }).join('')+'</div>';
 }
@@ -298,11 +328,11 @@ function about(){
 function chapters(mode){
  mode=mode||(path.length&&!current().no&&!current().sceneOf&&current().id!=='junction'?'short':'full');
  const tabs='<div class="tabs">'+button('chapters:full','全章故事',mode==='full'?'active':'')+button('chapters:short','互动精选',mode==='short'?'active':'')+'</div>';
- popup('chapters','章节选择',tabs+'<p class="intro">'+(mode==='short'?'用较短的篇幅体验三部曲的关键抉择、支线和结局。':(wholeBook?'本地全文版':'逐章节选版')+'　·　共 669 章，第三部有两条路线。')+'</p>'+bookCards(mode)+'<p class="sub">'+(db.cleared?'第二部与第三部已点亮。':'通关任一模式的第一部，即可游玩第二部与第三部。')+'　'+button('about','关于原著 ›','read')+'</p>');
+ popup('chapters','章节选择',tabs+'<p class="intro">'+(mode==='short'?'用较短的篇幅体验三部曲的关键抉择、支线和结局。':(wholeBook?'本地全文版':'逐章节选版')+'　·　共 669 章，第三部有两条路线。')+'</p>'+bookCards(mode)+'<p class="sub">'+(unlocked(2)?'三部均已点亮。':unlocked(1)?'第二部已点亮，通关后可选择第三部的两条路线。':'依次通关第一部、第二部，点亮下一部。两个模式共享通关进度。')+'　'+button('about','关于原著 ›','read')+'</p>');
 }
 function list(v){
  const book=+v;
- if(book>1&&!db.cleared)return;
+ if(!unlocked(Math.min(book-1,2)))return;
  let nav=button('chapters:full','‹ 返回书架','read');
  if(book>=3)nav+='<div class="tabs">'+[3,4].map(i=>button('list:'+i,i===3?'挂科线':'甲方线',i===book?'active':'')).join('')+'</div>'+button('jump:junction','回到电话，选择路线 ›','read');
  let reach=db.reach[book-1];
@@ -327,7 +357,7 @@ function archive(mode){
     }).join('')+'</div><p class="sub">信物可跨周目收集。集齐三件，完成原著结局后，可阅读改编后日谈。</p>';
   }else{
     body+='<div class="items">'+Object.entries(ENDINGS).map(([key,[title,kind,hint,img]])=>{
-      const open=db.ends.includes(key),ready=key==='dawn'&&allItems()&&db.ends.includes('home');
+      const open=unlocked(2)&&db.ends.includes(key),ready=unlocked(2)&&key==='dawn'&&allItems()&&db.ends.includes('home');
       return button('replay:'+key,'<img src="'+artSource(open||ready?img:'letter')+'" alt=""><div><small>'+kind+'</small><h3>'+(open||ready?title:'未解锁')+'</h3><p>'+(open?'点击重读结尾':ready?'点击阅读改编后日谈':hint)+'</p></div>','tile',!open&&!ready);
     }).join('')+'</div>';
   }
@@ -339,9 +369,18 @@ function picture(key){
   inside.querySelector('.circle').focus();
   inside.dataset.scroll=scroll;
 }
-function music(){
-  const info=['标题 · 幽冥','人间 · 日常','机房 · 危机','车站 · 重逢','渡口 · 离别','校园 · 创业'];
-  popup('music','音乐鉴赏',Object.entries(MUSIC).map(([key,name],i)=>button('listen:'+key,icon(key===track?'note':'play')+'<span>'+name+'</span><small>'+info[i]+'</small><span>'+(key===track&&!db.opt.muted?'播放中':'试听')+'</span>','track'+(key===track?' current':''))).join('')+'<p class="sub">六首原创器乐曲　·　关闭后恢复当前场景配乐</p>');
+function music(group,keepScroll=false){
+  const section=group===undefined?album[track][1]:Number(group);
+  const list=Object.entries(album).filter(([,row])=>row[1]===section);
+  const scroll=keepScroll?inside.querySelector('.scroll')?.scrollTop||0:0;
+  const tabs=albumGroups.map((name,i)=>button('music:'+i,name,i===section?'active':'')).join('');
+  const rows=list.map(([key,[n,book,range,name]])=>{
+    const active=key===track&&!db.opt.muted&&db.opt.volume>0;
+    return button('listen:'+key,'<small class="songNumber">'+String(n).padStart(2,'0')+'</small><span class="songInfo">'+name+'<small>'+range+'</small></span><span>'+icon(active?'note':'play')+(active?'播放中':'试听')+'</span>','track'+(active?' current':''));
+  }).join('');
+  popup('music','音乐鉴赏','<div class="albumNav"><div class="tabs">'+tabs+'</div><small>共 '+Object.keys(album).length+' 首　·　本辑 '+list.length+' 首　·　关闭后恢复剧情配乐</small></div>'+rows);
+  if(keepScroll)inside.querySelector('.scroll').scrollTop=scroll;
+  else if(group===undefined)inside.querySelector('.current')?.scrollIntoView({block:'center'});
 }
 function settings(){
   function range(key,name,min,max,step){
@@ -361,10 +400,13 @@ inside.addEventListener('input',e=>{
   persist();
 });
 function slots(message=''){
-  popup('save','存档与读档',[db.auto,...db.slots].map((slot,i)=>{
+  const entries=[db.auto,...db.slots];
+  if(db.heldThird)entries.push(db.heldThird);
+  popup('save','存档与读档',entries.map((slot,i)=>{
     const s=slot?SCENES[slot.path.at(-1)]:null;
-    const label=i?'手动存档 '+i:'自动存档';
-    return '<div class="slot"><div><strong>'+label+'</strong><small>'+(s?chName(s.chapter)+' · '+s.title+'　'+new Date(slot.date).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'暂无记录')+'</small></div><div class="actions">'+(i?button('write:'+i,'保存','action',!path.length):'')+button('read:'+i,'读取','action',!s)+'</div></div>';
+    const locked=s&&!unlocked(s.chapter);
+    const label=i===4?'旧版第三部自动存档':i?'手动存档 '+i:'自动存档';
+    return '<div class="slot"><div><strong>'+label+'</strong><small>'+(s?chName(s.chapter)+' · '+s.title+'　'+new Date(slot.date).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'暂无记录')+'</small></div><div class="actions">'+(i&&i<=3?button('write:'+i,'保存','action',!path.length):'')+button('read:'+i,locked?'需通关'+chName(s.chapter-1):'读取','action',!s||locked)+'</div></div>';
   }).join('')+'<p class="sub">'+(message||(ephemeral?'浏览器未开放本地存储，进度只保留到关闭页面。':'进度保存在当前设备的浏览器中。每句自动保存，可另存三份进度。'))+'</p>');
 }
 function historyBox(){
@@ -396,14 +438,14 @@ const controls={
   close:()=>{const cg=modal.dataset.mode==='cg';closeBox();if(cg)$('.scroll').scrollTop=+inside.dataset.scroll||0},
   yes:()=>{closeBox();confirmAction?.();confirmAction=null},
   jump:restart,cg:picture,
-  listen:k=>{db.opt.muted=false;if(!db.opt.volume)db.opt.volume=48;preview=k;sound(k);persist();toolsBar();music()},
+  listen:k=>{db.opt.muted=false;if(!db.opt.volume)db.opt.volume=48;preview=k;sound(k);persist();toolsBar();music(album[k][1],true)},
   pick:i=>{if(!waiting)return;const choice=current().next[i];if(choice)go(choice[1])},
   write:i=>{
     const put=()=>{db.slots[i-1]=entry();persist();slots('已保存至手动存档 '+i)};
     if(db.slots[i-1])confirmBox('覆盖存档','是否覆盖手动存档 '+i+'？',put);else put();
   },
   read:i=>{
-    const target=Number(i)?db.slots[i-1]:db.auto;
+    const target=Number(i)===4?db.heldThird:Number(i)?db.slots[i-1]:db.auto;
     const read=()=>{if(modal.open)closeBox();loadSave(target)};
     if(path.length&&Number(i))confirmBox('读取进度','将从这份记录继续，并替换自动存档。',read);else read();
   },

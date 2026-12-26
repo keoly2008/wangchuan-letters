@@ -1,33 +1,57 @@
-"""将全部游戏资源内嵌到一个 HTML 文件。仅使用 Python 3 标准库。"""
+"""用 Python 3 标准库生成独立的公开试玩 HTML。图片和音乐按需解码。"""
 import base64
-import json, re
 from pathlib import Path
+import re
 
 root = Path(__file__).resolve().parent
 
 def read(name):
     return (root / name).read_text(encoding="utf-8")
 
-def url(file, mime):
-    return 'data:' + mime + ';base64,' + base64.b64encode(file.read_bytes()).decode("ascii")
+def url(name):
+    return 'data:image/webp;base64,' + base64.b64encode((root / name).read_bytes()).decode('ascii')
+
+# 逐项存储二进制资源。避免把整套 4K 图和音乐拼进一条 JavaScript 语句。
+LOADER = """<script>
+window.ASSETS = new Proxy(Object.create(null), {
+  get(cache,name){
+    if(cache[name])return cache[name];
+    if(name==='title.webp')return document.getElementById('openingArt').src;
+    const data=document.getElementById('asset-'+name);
+    if(!data)return;
+    const raw=atob(data.textContent);
+    const bytes=new Uint8Array(raw.length);
+    for(let i=0;i<bytes.length;i++)bytes[i]=raw.charCodeAt(i);
+    const type=name.endsWith('.mp3')?'audio/mpeg':'image/webp';
+    cache[name]=URL.createObjectURL(new Blob([bytes],{type}));
+    data.remove();
+    return cache[name];
+  }
+});
+window.ASSETS['title.webp']=document.getElementById('openingArt').src;
+</script>
+"""
 
 def build():
-    assets = {}
-    for pattern, mime in (("*.png","image/png"), ("*.webp", "image/webp"), ("*.mp3", "audio/mpeg")):
-        for file in sorted(root.glob(pattern)):
-            assets[file.name] = url(file, mime)
-    logo = assets.pop("logo.webp")
-    page = read("index.html").replace('<link rel="stylesheet" href="style.css">', '<style>\n' + read("style.css") + '\n</style>')
-    page = page.replace('src="logo.webp"', 'src="' + logo + '"')
-    page = page.replace('src="title.webp"', 'src="' + assets["title.webp"] + '"')
+    page = read('index.html').replace('<link rel="stylesheet" href="style.css">', '<style>\n'+read('style.css')+'\n</style>')
+    page = page.replace('src="logo.webp"', 'src="'+url('logo.webp')+'"')
+    page = page.replace('src="title.webp"', 'id="openingArt" src="'+url('title.webp')+'"')
     def inline(m):
-        source = read(m.group(1)).replace('</script>', '<\\/script>')
-        prefix = 'window.ASSETS=' + json.dumps(assets) + ';' if m.group(1)=='story.js' else ''
-        return '<script>\n' + prefix + '\n' + source + '\n</script>'
-    page = re.sub(r'<script src="([a-z0-9]+\.js)"></script>',inline,page)
-    output = root.parent / '忘川来信-双击游玩.html'
-    output.write_text(page, encoding="utf-8")
+        source = read(m.group(1)).replace('</script>', r'<\/script>')
+        return '<script>\n'+source+'\n</script>'
+    head, scripts = page.split('<script src="story.js"></script>',1)
+    scripts = re.sub(r'<script src="([a-z0-9]+\.js)"></script>',inline,'<script src="story.js"></script>'+scripts)
+    output=root.parent/'忘川来信-双击游玩.html'
+    with output.open('wb') as dest:
+        dest.write(head.encode())
+        for pattern in ('*.webp','*.mp3'):
+            for file in sorted(root.glob(pattern)):
+                if file.name in ('title.webp','logo.webp'):continue
+                dest.write(f'<script type="application/octet-stream" id="asset-{file.name}">'.encode())
+                dest.write(base64.b64encode(file.read_bytes()))
+                dest.write(b'</script>\n')
+        dest.write(LOADER.encode())
+        dest.write(scripts.encode())
     print(output)
-
-if __name__ == '__main__':
+if __name__=='__main__':
     build()

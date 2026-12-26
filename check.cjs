@@ -6,12 +6,22 @@ for(const f of scripts){const code=fs.readFileSync(f,'utf8');assert(!code.includ
 const {ART,SCENES,CHRONICLE,allKeys,reels,MYSTERIES,MUSIC,ENDINGS,KEEPSAKES}=vm.runInNewContext('({ART,SCENES,CHRONICLE,allKeys,reels,MYSTERIES,MUSIC,ENDINGS,KEEPSAKES})',c);
 const pics=new Set(),found=new Set(),names=Object.keys(ART);
 for(const name of names){
- const v=c.window.PLATES[name];
- const data=v?Buffer.from(v.split(',')[1],'base64'):fs.readFileSync(name+'.webp');
+ const data=fs.readFileSync(name+'.webp');
+ assert.equal(data.toString('ascii',12,16),'VP8 ',name);
+ assert.equal(data.readUInt16LE(26)&16383,3840,name);
+ assert.equal(data.readUInt16LE(28)&16383,2160,name);
  assert.equal(data.toString('ascii',8,12),'WEBP');found.add(require('node:crypto').createHash('sha256').update(data).digest('hex'))
 }
 assert.equal(names.length,found.size);
-for(const t in MUSIC)assert(fs.existsSync(t+'.mp3'));
+assert.equal(Object.keys(MUSIC).length,100);
+const tracks=new Set();
+for(const t in MUSIC){
+ const data=fs.readFileSync(t+'.mp3');
+ assert(data.length>80000&&Object.values(SCENES).some(s=>s.sound===t),t);
+ tracks.add(require('node:crypto').createHash('sha256').update(data).digest('hex'));
+}
+assert.equal(tracks.size,100);
+console.log('独立配乐',tracks.size,'首，画面 3840 × 2160');
 assert.equal(allKeys.length,669);
 CHRONICLE.forEach((book,i)=>{
  const images=book.flatMap(x=>x[1]);images.forEach(k=>pics.add(k));

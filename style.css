@@ -286,3 +286,42 @@ button.tile:enabled:hover,.slot button:hover,.track:hover,.track.current,.logrow
  #modal[data-mode=chapters] .intro{font-size:12px;margin:6px 0}#modal[data-mode=chapters] .tabs{margin:0 0 6px}
  #modal[data-mode=chapters] .novel p{display:none}
 }
+
+/* 乐曲按主题和剧情分组。 */
+#modal[data-mode="music"] .scroll{padding-top:0;scroll-padding-top:92px}
+.albumNav{position:sticky;top:0;z-index:1;padding:4px 0 12px;background:#0c2537;border-bottom:1px solid #e4c38a66}
+.albumNav .tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-bottom:8px}
+.albumNav .tabs button{padding:.45em 0;letter-spacing:.02em}
+.albumNav small{display:block;color:#acc7d3;font-size:12px;text-align:center}
+.songNumber{font:italic 16px Georgia;min-width:26px}
+.track .songInfo{text-align:left;font:600 17px/1.65 var(--serif);padding:.12em 0}
+.track .songInfo small{display:block;font:400 12px/1.6 var(--sans)}
+.track span:last-child{display:flex;align-items:center;gap:.45em;white-space:nowrap;font-size:14px}
+.track.current .songNumber,.track.current span:last-child{color:var(--light)}
+@media(max-width:500px){.albumNav .tabs{gap:3px}.albumNav .tabs button{font-size:13px}.albumNav small{font-size:11px}.track .songInfo{font-size:15px}.track span:last-child{font-size:12px}.songNumber{min-width:20px}}
+@media(max-height:480px){.albumNav{position:static}}
+
+/* 4K 显示器上保持整幅原始构图，避免镜头放大造成二次采样。 */
+@media(min-width:3500px),(min-width:1700px) and (min-resolution:1.8dppx){
+ .playing .show{animation:none}
+}
+
+/* 大屏使用更大的按钮与目录，保留插画查看器的原始比例。 */
+@media (min-width:2400px) and (min-height:1300px) {
+ #modal:not([data-mode="cg"]){--panel-scale:1.3;zoom:var(--panel-scale)}
+ #modal:not([data-mode="cg"]) #inside{max-height:calc(89dvh / var(--panel-scale))}
+}
+@media (min-width:3200px) and (min-height:1700px) {
+ #modal:not([data-mode="cg"]){--panel-scale:1.8}
+ .menuItem{font-size:min(1.45vw,2.55vh)}
+ .credit,#now{font-size:min(.86vw,1.55vh)}
+ #textBox{max-width:2300px}
+ #dialogue{font-size:calc(44px * var(--size))}
+ #who{font-size:52px}
+ .choice{width:min(48vw,1300px);min-height:124px;font-size:39px}
+ #find{font-size:26px}
+ .quick button{font-size:28px}
+ #frameNo{font-size:22px}
+ .tools .circle{width:82px;font-size:38px}
+ #cinema aside button{font-size:28px}
+}
