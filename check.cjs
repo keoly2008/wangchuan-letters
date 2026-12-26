@@ -40,7 +40,17 @@ for(const [i,q] of MYSTERIES.entries()){
  assert.equal(SCENES['b'+q.book+'_'+q.n].art,q.art,q.title);
  assert(q.spots||/^\d{4}$/.test(q.code))
 }
+// 默认开局必须在王大可说出第一句话之前停下。两种模式共用选项，但要接回各自的剧情。
+const menus={};
+const captions=s=>s.next.map(([label])=>label);
+assert.deepEqual(captions(SCENES.b1_1),captions(SCENES.job));
+assert(!SCENES.b1_1.lines.some(t=>/五险|公积金/.test(t)));
+assert(SCENES.b1_1_wage.lines.some(t=>t.includes('冥币公积金')));
+assert(SCENES.b1_1_photo.lines.some(t=>t.includes('我拍的')));
+assert.equal(SCENES.b1_1_wage.next,SCENES.b1_1_photo.next);
+assert.deepEqual(captions(SCENES[SCENES.b1_1_photo.next]),captions(SCENES.steps));
 for(let root of ['b1_1','job']){
+ const labels=menus[root]=new Set();
  let ids=new Set(),ends=new Set(),items=new Set(),choices=0;
  function visit(id){
   if(ids.has(id))return;
@@ -49,7 +59,13 @@ for(let root of ['b1_1','job']){
   assert(ART[s.art]&&MUSIC[s.sound],id);
   if(s.item)items.add(s.item);
   if(s.end){assert(ENDINGS[s.end]);ends.add(s.end);return}
-  if(Array.isArray(s.next)){choices++;for(let [t,k] of s.next){assert(t);visit(k)}}
+  if(s.cuts)assert.equal(s.cuts.at(-1)[0],s.lines.length,id);
+  if(Array.isArray(s.next)){
+   choices++;
+   assert.equal(new Set(s.next.map(x=>x[1])).size,s.next.length,id);
+   labels.add(JSON.stringify(captions(s)));
+   for(let [t,k] of s.next){assert(t);visit(k)}
+  }
   else {assert(s.next,id);visit(s.next)}
  }
  visit(root);visit('dawn');assert.equal(ends.size,5);assert.equal(items.size,3);
@@ -57,3 +73,22 @@ for(let root of ['b1_1','job']){
  console.log(root,'可达场景',ids.size,'选择',choices,'结局',ends.size);
 }
 console.log('图鉴',names.length,'剧情插画',pics.size,'谜题',MYSTERIES.length,'动画',Object.keys(reels).length)
+
+assert.equal(menus.job.size,35);
+assert.equal(menus.b1_1.size,36);
+for(const m of menus.job)assert(menus.b1_1.has(m),m);
+const {positions,upgrade}=vm.runInContext('({positions:oldPositions,upgrade:upgradeDialogueSave})',c);
+for(const [id,mapping] of positions){
+ const s=SCENES[id],section=CHRONICLE[s.book-1][s.no-1],lines=section[2].flat();
+ const sections=Object.values(SCENES).filter(t=>t.book===s.book&&t.no===s.no);
+ const frames=new Set(sections.flatMap(t=>t.cuts.map(x=>x[1])));
+ for(const img of section[1])assert(frames.has(img),id+' '+img);
+ lines.forEach((line,i)=>{
+  const [part,at]=mapping[i];
+  assert.equal(SCENES[part].lines[at],line,id+' '+i);
+  const slot={path:[id],at:i};
+  upgrade(slot);upgrade(slot);
+  assert.equal(slot.path.at(-1),part);assert.equal(slot.at,at);
+ });
+}
+console.log('原有 35 处选择均可在全章故事触发，章内分镜与旧存档行号核对通过');

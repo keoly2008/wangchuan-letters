@@ -54,13 +54,15 @@ if(!unlocked(2)&&SCENES[db.auto?.path?.at(-1)]?.chapter===2){
   db.heldThird??=db.auto;
   db.auto=null;
 }
+// 旧版按整章行号存档。先识别跨部记录，再把当前位置换成章内分支和行号。
+for(const slot of [db.auto,db.heldThird,...db.slots])upgradeDialogueSave(slot);
 db.solved??=[];db.seen??=[];db.reach??=[1,1,1,0];
 function persist(){try{localStorage.setItem(storageKey,JSON.stringify(db))}catch{ephemeral=true}}
 const add=(list,key)=>{if(!list.includes(key))list.push(key)};
 let path=[],at=0,ending=false,auto=false,hidden=false,waiting=false,typing=false,fullText='',typeTimer,autoTimer,noticeTimer,toastTimer;
 let confirmAction=null,lastFocus=null,firstGesture=false,track='river',preview=null;
 const current=()=>SCENES[path[path.length-1]],chName=i=>['第一部','第二部','第三部'][i];
-const entry=()=>({path:[...path],at,ending,waiting,date:Date.now()});
+const entry=()=>({path:[...path],at,ending,waiting,dialogues:true,date:Date.now()});
 const allItems=()=>Object.keys(KEEPSAKES).every(k=>db.items.includes(k));
 function toast(t){clearTimeout(toastTimer);$('#toast').textContent=t;$('#toast').className='on';toastTimer=setTimeout(()=>$('#toast').className='',2350)}
 function notice(t){clearTimeout(noticeTimer);$('#notice').innerHTML=icon('mail')+t;$('#notice').className='on';noticeTimer=setTimeout(()=>$('#notice').className='',2600)}
@@ -195,7 +197,7 @@ function render(fresh=false){
   if(no>=0&&no+1<s.cuts.length&&(fresh||at===(s.cuts[no-1]?.[0]||0))){
     const image=new Image();image.fetchPriority='low';image.src=artSource(s.cuts[no+1][1]);
   }
-  $('#frameNo').textContent=s.cuts?(s.no?(wholeBook?'全文':'节选')+'　':'')+(no+1)+' / '+s.cuts.length:'';
+  $('#frameNo').textContent=s.cuts?(s.no?(wholeBook?'全文':'节选')+'　':'')+((s.frames?.[no]??no)+1)+' / '+(s.frameCount||s.cuts.length):'';
   revealClue(s,art);
   if(fresh){
     if(track!==s.sound||!ui.classList.contains('musicOn'))sound(s.sound);
@@ -206,7 +208,7 @@ function render(fresh=false){
     if(!s.cuts)nexts.filter(Boolean).forEach(id=>{const img=new Image();img.src=artSource(SCENES[id].art)});
   }
   if(ending){endCard(s.end);save();return}
-  const [speaker,text]=lineText(s.lines[at],path);
+  const [speaker,text]=sceneLine(s,at,path);
   $('#who').textContent=speaker;display(text);quick();save();
 }
 function next(){
@@ -232,7 +234,7 @@ function go(id){
     stopAuto();showFilm('out1',()=>showFilm('in2',()=>toast('第一部通关，第二部已点亮')));
   }else if(finishedSecond){stopAuto();showFilm('out2',()=>toast('第二部通关，第三部已点亮'))}
   else if(['fork','junction'].includes(prev.id))showFilm('in'+bookOf(s));
-  else if(s.no)showFilm('',undefined,s);
+  else if(s.no&&!s.continuation)showFilm('',undefined,s);
   else if(db.opt.films!==false&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     $('#sceneLabel').animate([{opacity:0,transform:'translateX(-12px)'},{opacity:1,transform:'none'}],{duration:620});
   }
@@ -253,8 +255,13 @@ function skip(){
   // 保留沿途的场景和信物，始终停在下一个选择、换部或结尾。
   for(const [,a] of current().cuts||[])add(db.art,a);
   if(current().no||current().sceneOf){
-    const s=current();
-    for(const [,a] of s.cuts||[]){add(db.art,a);revealClue(s,a)}
+    let s=current();
+    // 同章内的共用对白不构成新的章节。快进只在选项、下一章或结尾停下。
+    for(;;){
+      for(const [,a] of s.cuts||[]){add(db.art,a);revealClue(s,a)}
+      if(typeof s.next!=='string'||!SCENES[s.next].continuation)break;
+      s=SCENES[s.next];path.push(s.id);
+    }
     at=s.lines.length-1;render(true);completeText();
     if(Array.isArray(s.next))choices();
     else if(s.next)go(s.next);
@@ -273,7 +280,10 @@ function previous(){
   stopAuto();
   if(waiting){waiting=false;$('#responses').hidden=true;$('#advance').style.visibility='visible';quick();return}
   if(at){at--;render();return}
-  if(path.length>1){path.pop();at=current().lines.length-1;render(true)}
+  if(path.length>1){
+    path.pop();at=current().lines.length-1;render(true);
+    if(Array.isArray(current().next)){completeText();choices()}
+  }
 }
 function hide(){
   hidden=!hidden;ui.classList.toggle('clean',hidden);stopAuto();
@@ -338,9 +348,9 @@ function list(v){
  let reach=db.reach[book-1];
  let body=CHRONICLE[book-1].map(([t,pics],j)=>{
    const n=j+1,id=serial(book,n),g=volume(book,n),clue=MYSTERIES.some(q=>q.book===book&&q.n===n);
-   return (g.start===n?'<h3>'+g.name+'</h3>':'')+button('jump:'+id,'<span>第 '+n+' 章　'+t+'</span><small>'+(clue?'✧ ':'')+pics.length+' 幅 '+(n>reach?icon('lock'):'›')+'</small>','toc',n>reach);
+   return (g.start===n?'<h3>'+g.name+'</h3>':'')+button('jump:'+id,'<span>第 '+n+' 章　'+t+'</span><small>'+(dialogueChapters.has(id)?'选择 · ':'')+(clue?'✧ ':'')+pics.length+' 幅 '+(n>reach?icon('lock'):'›')+'</small>','toc',n>reach);
  }).join('');
- popup('contents',bookTag(book)+' · 目录',nav+'<p class="sub">已到达的章节可以重选。✧ 标记可选谜题。</p>'+body);
+ popup('contents',bookTag(book)+' · 目录',nav+'<p class="sub">已到达的章节可重读。「选择」标记剧情分歧，✧ 标记可选谜题。</p>'+body);
  if(reach>6)inside.querySelector('[data-click="jump:'+serial(book,reach)+'"]')?.scrollIntoView({block:'center'});
 }
 function archive(mode){
@@ -416,7 +426,7 @@ function historyBox(){
     let s=SCENES[id],route=path.slice(0,n+1);
     const selected=Array.isArray(s.next)?s.next.find(x=>x[1]===path[n+1])?.[0]:null;
     return s.lines.slice(0,n===path.length-1?at+1:undefined).map((line,j)=>{
-      let [speaker,t]=lineText(line,route);
+      let [speaker,t]=sceneLine(s,j,route);
       return button('log:'+n+','+j,(j===0?'<small>'+chName(s.chapter)+' · '+s.title+'</small>':'')+'<b>'+escapeText(speaker)+'</b>'+escapeText(t)+(selected&&j===s.lines.length-1?'<em>选择　'+selected+'</em>':''),'logrow');
     }).join('');
   }).join('');
